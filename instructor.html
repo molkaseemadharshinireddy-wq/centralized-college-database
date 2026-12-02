@@ -246,13 +246,134 @@ bottom: 100%;
   <p id="form-message" role="status" aria-live="polite" style="color: white; text-align: center;"></p>
 </div>
 
+<section id="instructor-directory" class="instructor-directory" aria-labelledby="instructor-directory-title">
+  <div class="instructor-directory-heading">
+    <div>
+      <p class="eyebrow">FACULTY RECORDS</p>
+      <h2 id="instructor-directory-title">Instructor directory</h2>
+      <p class="directory-description">Search instructors or narrow the list by department.</p>
+    </div>
+    <button id="refresh-instructors" class="directory-refresh" type="button">Refresh list</button>
+  </div>
+  <div class="directory-controls">
+    <label for="instructor-search">Find instructor
+      <input id="instructor-search" type="search" placeholder="Search name or ID" autocomplete="off">
+    </label>
+    <label for="instructor-department-filter">Department
+      <select id="instructor-department-filter">
+        <option value="">All departments</option>
+      </select>
+    </label>
+  </div>
+  <p id="instructor-directory-status" class="directory-status" role="status" aria-live="polite">Loading instructor records…</p>
+  <div class="directory-table-wrap">
+    <table id="instructor-directory-table" hidden>
+      <thead>
+        <tr>
+          <th scope="col">Instructor ID</th>
+          <th scope="col">Instructor name</th>
+          <th scope="col">Department</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</section>
+
   <script>
     const form = document.querySelector('form');
     const departmentSelect = document.querySelector('#department_id');
     const instructorName = document.querySelector('#instructor_name');
     const addButton = document.querySelector('#add-instructor');
     const message = document.querySelector('#form-message');
+    const directorySearch = document.querySelector('#instructor-search');
+    const directoryDepartment = document.querySelector('#instructor-department-filter');
+    const directoryStatus = document.querySelector('#instructor-directory-status');
+    const directoryTable = document.querySelector('#instructor-directory-table');
+    const directoryBody = directoryTable.querySelector('tbody');
+    const refreshInstructorsButton = document.querySelector('#refresh-instructors');
     const apiBase = window.location.protocol === 'file:' ? 'http://localhost:5000' : '';
+    let instructors = [];
+
+    function renderInstructorDirectory() {
+      const query = directorySearch.value.trim().toLocaleLowerCase();
+      const departmentId = directoryDepartment.value;
+      const matches = instructors.filter(instructor => {
+        const searchableText = [
+          instructor.instructor_id,
+          instructor.instructor_name,
+          instructor.department_name
+        ].join(' ').toLocaleLowerCase();
+        return searchableText.includes(query) &&
+          (!departmentId || String(instructor.department_id) === departmentId);
+      });
+
+      directoryBody.replaceChildren();
+      for (const instructor of matches) {
+        const row = document.createElement('tr');
+        for (const value of [
+          instructor.instructor_id,
+          instructor.instructor_name || 'Unnamed instructor',
+          instructor.department_name || 'Unassigned'
+        ]) {
+          const cell = document.createElement('td');
+          cell.textContent = value;
+          row.append(cell);
+        }
+        directoryBody.append(row);
+      }
+
+      directoryTable.hidden = matches.length === 0;
+      directoryStatus.textContent = matches.length
+        ? `Showing ${matches.length} of ${instructors.length} instructors`
+        : 'No instructors match these filters. Try another search or department.';
+      directoryStatus.dataset.state = matches.length ? 'success' : 'empty';
+    }
+
+    async function loadInstructorDirectory() {
+      refreshInstructorsButton.disabled = true;
+      directoryStatus.textContent = 'Loading instructor records…';
+      directoryStatus.dataset.state = '';
+
+      try {
+        const response = await fetch(`${apiBase}/instructors`);
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || 'Could not load instructor records.');
+        if (!Array.isArray(result) || result.some(instructor =>
+          !Number.isSafeInteger(instructor.instructor_id) ||
+          (instructor.instructor_name !== null && typeof instructor.instructor_name !== 'string'))) {
+          throw new Error('The instructor list response was invalid.');
+        }
+        instructors = result;
+
+        const selectedDepartment = directoryDepartment.value;
+        const departments = new Map();
+        for (const instructor of instructors) {
+          if (instructor.department_id !== null && instructor.department_name) {
+            departments.set(String(instructor.department_id), instructor.department_name);
+          }
+        }
+        directoryDepartment.replaceChildren(new Option('All departments', ''));
+        for (const [id, name] of Array.from(departments.entries()).sort((first, second) =>
+          first[1].localeCompare(second[1]))) {
+          directoryDepartment.add(new Option(name, id));
+        }
+        if (departments.has(selectedDepartment)) directoryDepartment.value = selectedDepartment;
+        renderInstructorDirectory();
+      } catch (error) {
+        console.error('Could not load instructor directory:', error);
+        directoryTable.hidden = true;
+        directoryStatus.textContent = 'Instructor records are unavailable. Try refreshing the list.';
+        directoryStatus.dataset.state = 'error';
+      } finally {
+        refreshInstructorsButton.disabled = false;
+      }
+    }
+
+    directorySearch.addEventListener('input', renderInstructorDirectory);
+    directoryDepartment.addEventListener('change', renderInstructorDirectory);
+    refreshInstructorsButton.addEventListener('click', loadInstructorDirectory);
+    loadInstructorDirectory();
 
     fetch(`${apiBase}/departments`)
       .then(async response => {
@@ -316,6 +437,7 @@ bottom: 100%;
           form.reset();
           departmentSelect.selectedIndex = 0;
         }
+        await loadInstructorDirectory();
       } catch (error) {
         message.textContent = error.message || 'Request failed. Please try again.';
         message.style.color = '#ff8080';

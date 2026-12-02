@@ -1,6 +1,7 @@
 const express = require('express');
 const mysql = require('mysql2');
 const path = require('path');
+const http = require('http');
 const crypto = require('crypto');
 const { promisify } = require('util');
 const app = express();
@@ -11,6 +12,113 @@ app.use(express.json());
 
 app.get('/__health/student', (req, res) => {
   res.json({ service: 'student' });
+});
+
+function allowDashboardRequest(req, res) {
+  const origin = req.get('origin');
+  if (origin === 'null') {
+    res.set('Access-Control-Allow-Origin', '*');
+  } else if (origin) {
+    try {
+      const url = new URL(origin);
+      if (url.protocol !== 'http:' ||
+          (url.hostname !== 'localhost' && url.hostname !== '127.0.0.1')) {
+        res.status(403).json({ message: 'Dashboard data is available only from local pages.' });
+        return false;
+      }
+      res.set('Access-Control-Allow-Origin', origin);
+      res.set('Vary', 'Origin');
+    } catch (error) {
+      res.status(400).json({ message: 'Invalid request origin.' });
+      return false;
+    }
+  }
+  return true;
+}
+
+app.get('/dashboard/stats', (req, res) => {
+  if (!allowDashboardRequest(req, res)) return;
+
+  const sql = `
+    SELECT
+      (SELECT COUNT(DISTINCT student_id) FROM student) AS students,
+      (SELECT COUNT(*) FROM courses) AS courses,
+      (SELECT COUNT(*) FROM instructor) AS instructors,
+      (SELECT COUNT(*) FROM department) AS departments
+  `;
+
+  db.query(sql, (err, rows) => {
+    if (err) {
+      console.error('Could not load dashboard totals:', err.message);
+      res.status(500).json({ message: 'Could not load dashboard totals.' });
+      return;
+    }
+    res.json(rows[0]);
+  });
+});
+
+app.get('/dashboard/enrollment-years', (req, res) => {
+  if (!allowDashboardRequest(req, res)) return;
+
+  const sql = `
+    SELECT year, COUNT(DISTINCT student_id) AS students
+    FROM student
+    WHERE year IS NOT NULL
+    GROUP BY year
+    ORDER BY year DESC
+    LIMIT 6
+  `;
+  db.query(sql, (err, rows) => {
+    if (err) {
+      console.error('Could not load admissions by year:', err.message);
+      res.status(500).json({ message: 'Could not load admissions by year.' });
+      return;
+    }
+    res.json(rows);
+  });
+});
+
+const dashboardServices = [
+  { name: 'Students', service: 'student', port: Number(process.env.PORT) || 3000 },
+  { name: 'Search', service: 'search', port: Number(process.env.SEARCH_PORT) || 4000 },
+  { name: 'Instructors', service: 'instructor', port: Number(process.env.INSTRUCTOR_PORT) || 5000 }
+];
+
+function checkDashboardService(item) {
+  return new Promise(resolve => {
+    let body = '';
+    const request = http.get({
+      hostname: '127.0.0.1',
+      port: item.port,
+      path: `/__health/${item.service}`,
+      timeout: 1500
+    }, response => {
+      response.setEncoding('utf8');
+      response.on('data', chunk => {
+        body += chunk;
+        if (body.length > 128) request.destroy();
+      });
+      response.on('end', () => {
+        resolve({
+          name: item.name,
+          online: response.statusCode === 200 && body === JSON.stringify({ service: item.service })
+        });
+      });
+    });
+    request.on('timeout', () => request.destroy());
+    request.on('error', () => resolve({ name: item.name, online: false }));
+  });
+}
+
+app.get('/dashboard/services', async (req, res) => {
+  if (!allowDashboardRequest(req, res)) return;
+  try {
+    const services = await Promise.all(dashboardServices.map(checkDashboardService));
+    res.json(services);
+  } catch (error) {
+    console.error('Could not check portal services:', error.message);
+    res.status(500).json({ message: 'Could not check portal services.' });
+  }
 });
 
 app.use('/auth', (req, res, next) => {

@@ -299,25 +299,48 @@
   </div>
   <div class="results-wrap">
   <p id="result-summary" role="status" aria-live="polite"></p>
+  <div id="results-tools" class="results-tools" hidden aria-label="Search result tools">
+    <label class="results-quick-search">
+      <span>Search these results</span>
+      <input id="results-search" type="search" placeholder="Name, course, department…" autocomplete="off">
+    </label>
+    <label class="results-page-size">
+      <span>Rows per page</span>
+      <select id="results-page-size">
+        <option value="10">10</option>
+        <option value="25">25</option>
+        <option value="50">50</option>
+      </select>
+    </label>
+    <button id="export-results" class="results-action" type="button">Export CSV</button>
+  </div>
+  <p id="quick-search-summary" class="quick-search-summary" role="status" aria-live="polite"></p>
   <table id="result_table" hidden>
     <thead>
       <tr>
-        <th>Student ID</th>
-        <th>Student Name</th>
-        <th>Year</th>
-        <th>Age</th>
-        <th>Address</th>
-        <th>Course ID</th>
-        <th>Course Name</th>
-        <th>Course Duration</th>
-        <th>Instructor ID</th>
-        <th>Instructor Name</th>
-        <th>Department ID</th>
-        <th>Department Name</th>
+        <th scope="col"><button class="result-sort" type="button" data-sort="student_id">Student ID</button></th>
+        <th scope="col"><button class="result-sort" type="button" data-sort="student_name">Student Name</button></th>
+        <th scope="col"><button class="result-sort" type="button" data-sort="year">Year</button></th>
+        <th scope="col"><button class="result-sort" type="button" data-sort="age">Age</button></th>
+        <th scope="col"><button class="result-sort" type="button" data-sort="address">Address</button></th>
+        <th scope="col"><button class="result-sort" type="button" data-sort="course_id">Course ID</button></th>
+        <th scope="col"><button class="result-sort" type="button" data-sort="course_name">Course Name</button></th>
+        <th scope="col"><button class="result-sort" type="button" data-sort="course_duration">Course Duration</button></th>
+        <th scope="col"><button class="result-sort" type="button" data-sort="instructor_id">Instructor ID</button></th>
+        <th scope="col"><button class="result-sort" type="button" data-sort="instructor_name">Instructor Name</button></th>
+        <th scope="col"><button class="result-sort" type="button" data-sort="department_id">Department ID</button></th>
+        <th scope="col"><button class="result-sort" type="button" data-sort="department_name">Department Name</button></th>
       </tr>
     </thead>
     <tbody></tbody>
   </table>
+  <nav id="results-pagination" class="results-pagination" aria-label="Search result pages" hidden>
+    <span id="results-page-summary" aria-live="polite"></span>
+    <div>
+      <button id="results-previous" class="results-action" type="button">Previous</button>
+      <button id="results-next" class="results-action" type="button">Next</button>
+    </div>
+  </nav>
   </div>
 
   <script>
@@ -327,6 +350,15 @@
     const summary = document.querySelector('#result-summary');
     const table = document.querySelector('#result_table');
     const tableBody = table.querySelector('tbody');
+    const resultsTools = document.querySelector('#results-tools');
+    const resultsSearch = document.querySelector('#results-search');
+    const pageSizeSelect = document.querySelector('#results-page-size');
+    const quickSearchSummary = document.querySelector('#quick-search-summary');
+    const pagination = document.querySelector('#results-pagination');
+    const pageSummary = document.querySelector('#results-page-summary');
+    const previousButton = document.querySelector('#results-previous');
+    const nextButton = document.querySelector('#results-next');
+    const exportButton = document.querySelector('#export-results');
     const filterSelects = {
       department_id: document.querySelector('#department_id'),
       instructor_id: document.querySelector('#instructor_id'),
@@ -334,6 +366,115 @@
       student_id: document.querySelector('#student_id'),
       year: document.querySelector('#year')
     };
+    const columns = [
+      { key: 'student_id', label: 'Student ID' },
+      { key: 'student_name', label: 'Student Name' },
+      { key: 'year', label: 'Year' },
+      { key: 'age', label: 'Age' },
+      { key: 'address', label: 'Address' },
+      { key: 'course_id', label: 'Course ID' },
+      { key: 'course_name', label: 'Course Name' },
+      { key: 'course_duration', label: 'Course Duration' },
+      { key: 'instructor_id', label: 'Instructor ID' },
+      { key: 'instructor_name', label: 'Instructor Name' },
+      { key: 'department_id', label: 'Department ID' },
+      { key: 'department_name', label: 'Department Name' }
+    ];
+    const numericColumns = new Set([
+      'student_id', 'year', 'age', 'course_id', 'instructor_id', 'department_id'
+    ]);
+    let resultRows = [];
+    let currentPage = 1;
+    let sortColumn = '';
+    let sortDirection = 1;
+
+    function getVisibleRows() {
+      const query = resultsSearch.value.trim().toLocaleLowerCase();
+      const matches = resultRows.filter(row => !query ||
+        columns.some(column => String(row[column.key] ?? '').toLocaleLowerCase().includes(query)));
+
+      if (sortColumn) {
+        matches.sort((first, second) => {
+          const firstValue = first[sortColumn];
+          const secondValue = second[sortColumn];
+          if (firstValue == null || firstValue === '') return secondValue == null || secondValue === '' ? 0 : 1;
+          if (secondValue == null || secondValue === '') return -1;
+          const comparison = numericColumns.has(sortColumn)
+            ? Number(firstValue) - Number(secondValue)
+            : String(firstValue).localeCompare(String(secondValue), undefined, {
+              numeric: true,
+              sensitivity: 'base'
+            });
+          return comparison * sortDirection;
+        });
+      }
+      return matches;
+    }
+
+    function renderResults() {
+      const visibleRows = getVisibleRows();
+      const pageSize = Number(pageSizeSelect.value);
+      const pageCount = Math.ceil(visibleRows.length / pageSize);
+      currentPage = Math.min(Math.max(currentPage, 1), Math.max(pageCount, 1));
+      const start = (currentPage - 1) * pageSize;
+      const pageRows = visibleRows.slice(start, start + pageSize);
+      const quickQuery = resultsSearch.value.trim();
+
+      if (quickQuery) {
+        summary.textContent = `${visibleRows.length} of ${resultRows.length} ${resultRows.length === 1 ? 'record' : 'records'} match "${quickQuery}"`;
+        summary.dataset.state = visibleRows.length ? 'success' : 'empty';
+      } else {
+        summary.textContent = resultRows.length
+          ? `${resultRows.length} ${resultRows.length === 1 ? 'record' : 'records'} found`
+          : 'No matching student records found. Try changing or clearing a filter.';
+        summary.dataset.state = resultRows.length ? 'success' : 'empty';
+      }
+
+      tableBody.replaceChildren();
+      for (const row of pageRows) {
+        const tr = document.createElement('tr');
+        for (const column of columns) {
+          const td = document.createElement('td');
+          td.textContent = row[column.key] ?? '';
+          tr.append(td);
+        }
+        tableBody.append(tr);
+      }
+
+      table.hidden = visibleRows.length === 0;
+      pagination.hidden = visibleRows.length <= pageSize;
+      previousButton.disabled = currentPage <= 1;
+      nextButton.disabled = currentPage >= pageCount;
+      pageSummary.textContent = visibleRows.length
+        ? `Showing ${start + 1}–${Math.min(start + pageSize, visibleRows.length)} of ${visibleRows.length}`
+        : 'No records match your quick search.';
+      quickSearchSummary.textContent = resultsSearch.value.trim() && visibleRows.length === 0
+        ? 'No records match your quick search. Try another word or clear the search field.'
+        : '';
+      exportButton.disabled = visibleRows.length === 0;
+    }
+
+    function downloadCsv() {
+      const rows = getVisibleRows();
+      const escapeCsv = value => {
+        let text = String(value ?? '');
+        if (/^[\t\r ]*[=+\-@]/.test(text)) text = `'${text}`;
+        return `"${text.replace(/"/g, '""')}"`;
+      };
+      const csv = [
+        columns.map(column => escapeCsv(column.label)).join(','),
+        ...rows.map(row => columns.map(column => escapeCsv(row[column.key])).join(','))
+      ].join('\r\n');
+      const blob = new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `college-records-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
 
     function populateSelect(select, entries, allLabel, getLabel) {
       select.replaceChildren(new Option(allLabel, ''));
@@ -360,6 +501,24 @@
           item => `${item.name || 'Unnamed student'} (ID: ${item.id})`);
         populateSelect(filterSelects.year, data.years, 'All years', year => year);
         searchButton.disabled = false;
+
+        const requestedStudentId = new URLSearchParams(window.location.search).get('student_id');
+        if (requestedStudentId !== null) {
+          const studentId = Number(requestedStudentId);
+          const validStudentId = Number.isSafeInteger(studentId) && studentId > 0;
+          const normalizedStudentId = validStudentId ? String(studentId) : '';
+          const studentExists = Array.from(filterSelects.student_id.options)
+            .some(option => option.value === normalizedStudentId);
+          if (studentExists) {
+            filterSelects.student_id.value = normalizedStudentId;
+            form.requestSubmit(searchButton);
+          } else {
+            message.textContent = validStudentId
+              ? `No student with ID ${studentId} was found.`
+              : 'The student ID in this search link is invalid.';
+            message.dataset.state = 'error';
+          }
+        }
       })
       .catch(error => {
         console.error('Could not load search filters:', error);
@@ -384,28 +543,22 @@
         if (!response.ok) throw new Error(result.message || 'Search failed.');
 
         tableBody.replaceChildren();
-        for (const row of result) {
-          const tr = document.createElement('tr');
-          for (const value of [
-            row.student_id, row.student_name, row.year, row.age, row.address,
-            row.course_id, row.course_name, row.course_duration,
-            row.instructor_id, row.instructor_name, row.department_id, row.department_name
-          ]) {
-            const td = document.createElement('td');
-            td.textContent = value ?? '';
-            tr.append(td);
-          }
-          tableBody.append(tr);
-        }
-
-        table.hidden = result.length === 0;
+        resultRows = result;
+        currentPage = 1;
+        sortColumn = '';
+        resultsSearch.value = '';
+        resultsTools.hidden = result.length === 0;
         summary.textContent = result.length
           ? `${result.length} ${result.length === 1 ? 'record' : 'records'} found`
           : 'No matching student records found. Try changing or clearing a filter.';
         summary.dataset.state = result.length ? 'success' : 'empty';
+        renderResults();
       } catch (error) {
         message.textContent = error.message || 'Search failed. Please try again.';
         message.dataset.state = 'error';
+        resultRows = [];
+        resultsTools.hidden = true;
+        pagination.hidden = true;
         table.hidden = true;
       } finally {
         searchButton.disabled = false;
@@ -416,9 +569,55 @@
     form.addEventListener('reset', () => {
       message.textContent = '';
       summary.textContent = '';
+      quickSearchSummary.textContent = '';
+      resultsTools.hidden = true;
+      pagination.hidden = true;
       table.hidden = true;
+      resultRows = [];
       tableBody.replaceChildren();
     });
+
+    resultsSearch.addEventListener('input', () => {
+      currentPage = 1;
+      renderResults();
+    });
+
+    pageSizeSelect.addEventListener('change', () => {
+      currentPage = 1;
+      renderResults();
+    });
+
+    previousButton.addEventListener('click', () => {
+      currentPage -= 1;
+      renderResults();
+    });
+
+    nextButton.addEventListener('click', () => {
+      currentPage += 1;
+      renderResults();
+    });
+
+    exportButton.addEventListener('click', downloadCsv);
+
+    for (const button of document.querySelectorAll('.result-sort')) {
+      button.closest('th').setAttribute('aria-sort', 'none');
+      button.addEventListener('click', () => {
+        if (sortColumn === button.dataset.sort) {
+          sortDirection *= -1;
+        } else {
+          sortColumn = button.dataset.sort;
+          sortDirection = 1;
+        }
+        for (const sortButton of document.querySelectorAll('.result-sort')) {
+          sortButton.closest('th').setAttribute(
+            'aria-sort',
+            sortButton === button ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'
+          );
+        }
+        currentPage = 1;
+        renderResults();
+      });
+    }
   </script>
 </body>
 

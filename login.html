@@ -338,6 +338,7 @@
         }
 
         modeButton.addEventListener('click', () => {
+            form.reset();
             setMode(mode === 'login' ? 'register' : 'login');
         });
 

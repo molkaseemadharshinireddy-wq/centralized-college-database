@@ -25,7 +25,15 @@
           <a href="http://localhost:5000/">Instructors</a>
           <a href="http://localhost:3000/aboutCollege.html">Departments</a>
         </div>
-        <a class="portal-home-link is-current" href="http://localhost:3000/index.html">Workspace</a>
+        <div class="portal-actions">
+          <a class="portal-home-link is-current" href="http://localhost:3000/index.html">Workspace</a>
+          <a class="portal-logout" href="http://localhost:3000/login" aria-label="Log out" title="Log out">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M10 17l5-5-5-5M15 12H3"></path>
+              <path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"></path>
+            </svg>
+          </a>
+        </div>
       </nav>
       <div class="dashboard-heading">
         <div>
@@ -38,6 +46,90 @@
           <span>PORTAL TOOLS</span>
         </div>
       </div>
+      <section class="dashboard-overview" aria-labelledby="overview-title">
+        <div class="overview-heading">
+          <div>
+            <p class="overview-kicker">AT A GLANCE</p>
+            <h2 id="overview-title">Your campus snapshot</h2>
+          </div>
+          <button id="refresh-overview" class="overview-refresh" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 7v5h-5M4 17v-5h5"></path>
+              <path d="M5.6 9a7 7 0 0 1 11.8-2L20 12M4 12l2.6 5a7 7 0 0 0 11.8-2"></path>
+            </svg>
+            <span>Refresh</span>
+          </button>
+        </div>
+        <div class="overview-grid" aria-busy="true">
+          <a class="overview-stat" href="http://localhost:4000/">
+            <span class="overview-label">Students</span>
+            <strong id="stat-students">—</strong>
+            <small>Unique student records</small>
+          </a>
+          <a class="overview-stat" href="http://localhost:4000/">
+            <span class="overview-label">Courses</span>
+            <strong id="stat-courses">—</strong>
+            <small>Available courses</small>
+          </a>
+          <a class="overview-stat" href="http://localhost:5000/">
+            <span class="overview-label">Instructors</span>
+            <strong id="stat-instructors">—</strong>
+            <small>Faculty records</small>
+          </a>
+          <a class="overview-stat" href="aboutCollege.html">
+            <span class="overview-label">Departments</span>
+            <strong id="stat-departments">—</strong>
+            <small>Academic departments</small>
+          </a>
+        </div>
+        <p id="overview-status" class="overview-status" role="status" aria-live="polite">Loading live database totals…</p>
+      </section>
+      <div class="dashboard-insights">
+        <section class="dashboard-panel" aria-labelledby="admissions-title">
+          <div class="panel-heading">
+            <div>
+              <p class="overview-kicker">ENROLLMENT TRENDS</p>
+              <h2 id="admissions-title">Admissions by year</h2>
+            </div>
+            <span class="panel-note">Recent years</span>
+          </div>
+          <ol id="admissions-chart" class="admissions-chart" aria-label="Students by admission year"></ol>
+          <p id="admissions-status" class="panel-status" role="status" aria-live="polite">Loading admissions…</p>
+        </section>
+        <section class="dashboard-panel dashboard-lookup" aria-labelledby="lookup-title">
+          <div class="panel-heading">
+            <div>
+              <p class="overview-kicker">QUICK ACTION</p>
+              <h2 id="lookup-title">Find a student</h2>
+            </div>
+            <span class="lookup-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.3"></circle><path d="m16 16 4.5 4.5"></path></svg>
+            </span>
+          </div>
+          <form id="student-lookup-form">
+            <label for="quick-student-id">Student ID</label>
+            <div class="lookup-controls">
+              <input id="quick-student-id" name="student_id" type="number" min="1" step="1" placeholder="Enter a student ID" required>
+              <button class="lookup-submit" type="submit">Find record</button>
+            </div>
+          </form>
+          <p class="panel-note lookup-help">Go straight to the matching student record.</p>
+        </section>
+      </div>
+      <section class="service-panel" aria-labelledby="services-title">
+        <div class="service-panel-heading">
+          <div>
+            <p class="overview-kicker">SYSTEM CHECK</p>
+            <h2 id="services-title">Portal services</h2>
+          </div>
+          <p id="services-summary" class="panel-status" role="status" aria-live="polite">Checking services…</p>
+        </div>
+        <ul id="service-status-list" class="service-status-list" aria-live="polite">
+          <li data-state="checking"><span class="service-dot" aria-hidden="true"></span><span>Students</span><strong>Checking…</strong></li>
+          <li data-state="checking"><span class="service-dot" aria-hidden="true"></span><span>Search</span><strong>Checking…</strong></li>
+          <li data-state="checking"><span class="service-dot" aria-hidden="true"></span><span>Instructors</span><strong>Checking…</strong></li>
+        </ul>
+      </section>
       <nav class="dashboard-links" aria-label="Dashboard">
         <a href="http://localhost:4000/" class="button">
           <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.3"></circle><path d="m16 16 4.5 4.5"></path><path d="M8.5 10.8h4.6M10.8 8.5v4.6"></path></svg></span>
@@ -75,6 +167,154 @@
   </main>
 
   <script>
+    const overviewGrid = document.querySelector('.overview-grid');
+    const overviewStatus = document.querySelector('#overview-status');
+    const refreshOverviewButton = document.querySelector('#refresh-overview');
+    const admissionsChart = document.querySelector('#admissions-chart');
+    const admissionsStatus = document.querySelector('#admissions-status');
+    const serviceStatusList = document.querySelector('#service-status-list');
+    const servicesSummary = document.querySelector('#services-summary');
+    const studentLookupForm = document.querySelector('#student-lookup-form');
+    const apiBase = window.location.protocol === 'file:' ? 'http://localhost:3000' : '';
+    const overviewCounts = {
+      students: document.querySelector('#stat-students'),
+      courses: document.querySelector('#stat-courses'),
+      instructors: document.querySelector('#stat-instructors'),
+      departments: document.querySelector('#stat-departments')
+    };
+
+    async function refreshOverview() {
+      overviewStatus.textContent = 'Refreshing live database totals…';
+      overviewStatus.dataset.state = '';
+      overviewGrid.setAttribute('aria-busy', 'true');
+
+      try {
+        const response = await fetch(`${apiBase}/dashboard/stats`);
+        const counts = await response.json();
+        if (!response.ok) throw new Error(counts.message || 'Could not load dashboard totals.');
+
+        for (const [key, element] of Object.entries(overviewCounts)) {
+          if (!Number.isSafeInteger(counts[key]) || counts[key] < 0) {
+            throw new Error(`The database returned an invalid ${key} count.`);
+          }
+          element.textContent = counts[key].toLocaleString();
+        }
+
+        overviewStatus.textContent = `Updated at ${new Date().toLocaleTimeString([], {
+          hour: 'numeric',
+          minute: '2-digit'
+        })}`;
+        overviewStatus.dataset.state = 'success';
+      } catch (error) {
+        console.error('Could not refresh dashboard totals:', error);
+        overviewStatus.textContent = 'Live totals are unavailable. Check the database connection and try again.';
+        overviewStatus.dataset.state = 'error';
+      } finally {
+        overviewGrid.setAttribute('aria-busy', 'false');
+      }
+    }
+
+    async function refreshAdmissions() {
+      admissionsStatus.textContent = 'Loading admissions…';
+      admissionsStatus.dataset.state = '';
+      try {
+        const response = await fetch(`${apiBase}/dashboard/enrollment-years`);
+        const years = await response.json();
+        if (!response.ok) throw new Error(years.message || 'Could not load admissions by year.');
+        if (!Array.isArray(years) || years.some(item =>
+          !Number.isSafeInteger(item.year) || !Number.isSafeInteger(item.students) || item.students < 0)) {
+          throw new Error('The database returned invalid admission totals.');
+        }
+
+        admissionsChart.replaceChildren();
+        const maxStudents = Math.max(...years.map(item => item.students), 0);
+        for (const item of [...years].sort((first, second) => first.year - second.year)) {
+          const row = document.createElement('li');
+          row.className = 'admissions-row';
+          const year = document.createElement('span');
+          year.className = 'admissions-year';
+          year.textContent = item.year;
+          const track = document.createElement('span');
+          track.className = 'admissions-track';
+          track.setAttribute('aria-hidden', 'true');
+          const bar = document.createElement('span');
+          bar.className = 'admissions-bar';
+          bar.style.width = item.students
+            ? `${Math.max(5, item.students / maxStudents * 100)}%`
+            : '0%';
+          track.append(bar);
+          const count = document.createElement('strong');
+          count.className = 'admissions-count';
+          count.textContent = item.students.toLocaleString();
+          row.append(year, track, count);
+          admissionsChart.append(row);
+        }
+
+        admissionsStatus.textContent = years.length
+          ? `${years.length} admission ${years.length === 1 ? 'year' : 'years'} shown`
+          : 'No student admission years have been recorded yet.';
+        admissionsStatus.dataset.state = years.length ? 'success' : 'empty';
+      } catch (error) {
+        console.error('Could not load admissions by year:', error);
+        admissionsChart.replaceChildren();
+        admissionsStatus.textContent = 'Admissions trend is unavailable. Try refreshing the dashboard.';
+        admissionsStatus.dataset.state = 'error';
+      }
+    }
+
+    async function refreshServiceStatuses() {
+      servicesSummary.textContent = 'Checking services…';
+      servicesSummary.dataset.state = '';
+      try {
+        const response = await fetch(`${apiBase}/dashboard/services`);
+        const services = await response.json();
+        if (!response.ok) throw new Error(services.message || 'Could not check portal services.');
+        const expectedNames = ['Students', 'Search', 'Instructors'];
+        if (!Array.isArray(services) || expectedNames.some(name =>
+          !services.some(service => service.name === name && typeof service.online === 'boolean'))) {
+          throw new Error('The service status response was incomplete.');
+        }
+
+        for (const item of serviceStatusList.querySelectorAll('li')) {
+          const service = services.find(entry => entry.name === item.children[1].textContent);
+          item.dataset.state = service.online ? 'online' : 'offline';
+          item.querySelector('strong').textContent = service.online ? 'Online' : 'Offline';
+        }
+        const onlineCount = services.filter(service => service.online).length;
+        servicesSummary.textContent = `${onlineCount} of ${services.length} services online`;
+        servicesSummary.dataset.state = onlineCount === services.length ? 'success' : 'error';
+      } catch (error) {
+        console.error('Could not check portal services:', error);
+        servicesSummary.textContent = 'Service status is unavailable.';
+        servicesSummary.dataset.state = 'error';
+        for (const item of serviceStatusList.querySelectorAll('li')) {
+          item.dataset.state = 'unknown';
+          item.querySelector('strong').textContent = 'Unknown';
+        }
+      }
+    }
+
+    async function refreshDashboard() {
+      refreshOverviewButton.disabled = true;
+      refreshOverviewButton.classList.add('is-loading');
+      try {
+        await Promise.all([refreshOverview(), refreshAdmissions(), refreshServiceStatuses()]);
+      } finally {
+        refreshOverviewButton.disabled = false;
+        refreshOverviewButton.classList.remove('is-loading');
+      }
+    }
+
+    refreshOverviewButton.addEventListener('click', refreshDashboard);
+    studentLookupForm.addEventListener('submit', event => {
+      event.preventDefault();
+      const studentId = new FormData(studentLookupForm).get('student_id');
+      const searchUrl = new URL('http://localhost:4000/');
+      searchUrl.searchParams.set('student_id', studentId);
+      window.location.assign(searchUrl);
+    });
+    refreshDashboard();
+
     // Initialize variables
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d');

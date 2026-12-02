@@ -49,6 +49,24 @@ app.get('/departments', (req, res) => {
   );
 });
 
+app.get('/instructors', (req, res) => {
+  const sql = `
+    SELECT i.instructor_id, i.instructor_name,
+      d.department_id, d.department_name
+    FROM instructor i
+    LEFT JOIN department d ON d.department_id = i.department_id
+    ORDER BY i.instructor_name, i.instructor_id
+  `;
+  connection.query(sql, (err, instructors) => {
+    if (err) {
+      console.error('Could not load instructor directory:', err.message);
+      res.status(500).json({ message: 'Could not load instructor records.' });
+      return;
+    }
+    res.json(instructors);
+  });
+});
+
 // Route for handling form submissions
 app.post('/', (req, res) => {
   const { instructor_id, instructor_name, department_id, action } = req.body;

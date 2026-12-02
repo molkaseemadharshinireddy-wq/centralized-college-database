@@ -242,9 +242,15 @@
       </div>
 
       <label for="course_id" style="color:white">Course Name:</label>
-      <select id="course_id" name="course_id" required>
+      <div class="course-tools">
+        <label for="course-search">Find a course</label>
+        <input id="course-search" type="search" placeholder="Search course or department" autocomplete="off">
+      </div>
+      <select id="course_id" name="course_id" aria-describedby="course-preview" required>
         <option value="">Loading courses...</option>
-      </select><br><br>
+      </select>
+      <p id="course-preview" class="course-preview" role="status" aria-live="polite">Choose a course to see its ID and department.</p>
+      <br><br>
       <input class="but1" type="submit" value="Submit">
 
 
@@ -270,7 +276,45 @@
     const form = document.querySelector('form');
     const successMessage = document.querySelector('#success-message');
     const courseSelect = document.querySelector('#course_id');
+    const courseSearch = document.querySelector('#course-search');
+    const coursePreview = document.querySelector('#course-preview');
     const apiBase = window.location.protocol === 'file:' ? 'http://localhost:3000' : '';
+    let courses = [];
+
+    function renderCourses() {
+      const query = courseSearch.value.trim().toLocaleLowerCase();
+      const selectedCourseId = courseSelect.value;
+      const matchingCourses = courses.filter(course =>
+        `${course.course_id} ${course.course_name} ${course.department_name}`
+          .toLocaleLowerCase().includes(query));
+
+      courseSelect.replaceChildren(new Option(
+        matchingCourses.length ? '--Select Course--' : 'No matching courses',
+        ''
+      ));
+      for (const course of matchingCourses) {
+        courseSelect.add(new Option(
+          `${course.course_name} (${course.department_name})`,
+          course.course_id
+        ));
+      }
+
+      if (matchingCourses.some(course => String(course.course_id) === selectedCourseId)) {
+        courseSelect.value = selectedCourseId;
+      }
+      updateCoursePreview();
+    }
+
+    function updateCoursePreview() {
+      const selectedCourse = courses.find(course =>
+        String(course.course_id) === courseSelect.value);
+      coursePreview.textContent = selectedCourse
+        ? `Course ID ${selectedCourse.course_id} · ${selectedCourse.course_name} · ${selectedCourse.department_name}`
+        : 'Choose a course to see its ID and department.';
+    }
+
+    courseSearch.addEventListener('input', renderCourses);
+    courseSelect.addEventListener('change', updateCoursePreview);
 
     fetch(`${apiBase}/courses`)
       .then(async response => {
@@ -279,14 +323,9 @@
         }
         return response.json();
       })
-      .then(courses => {
-        courseSelect.replaceChildren(new Option('--Select Course--', ''));
-        for (const course of courses) {
-          courseSelect.add(new Option(
-            `${course.course_name} (${course.department_name})`,
-            course.course_id
-          ));
-        }
+      .then(loadedCourses => {
+        courses = loadedCourses;
+        renderCourses();
         if (courses.length === 0) {
           courseSelect.replaceChildren(new Option('No valid courses available', ''));
         }
