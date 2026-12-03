@@ -169,7 +169,16 @@ DB_PORT=3306
 DB_USER=your_mysql_username
 DB_PASSWORD=your_mysql_password
 DB_NAME=CCD
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=ms4496101@gmail.com
+SMTP_PASS=your_16_character_google_app_password
+SMTP_FROM=CCD Portal <ms4496101@gmail.com>
+RESET_OTP_SECRET=your_private_random_value_at_least_32_characters
 ```
+
+Password reset uses `ms4496101@gmail.com` as the default sender. For this project, add `SMTP_PASS=your_16_character_google_app_password` to the root `.env` file; the sender address, SMTP host, and port are already configured by default. A normal Gmail password will not work. Create an app password in your Google Account after enabling 2-Step Verification. Restart the app with `npm start` after saving `.env`. `RESET_OTP_SECRET` is optional (a random secret is generated at startup); set a private value of at least 32 characters and keep it stable between restarts if you want outstanding codes to remain valid. Never commit these credentials. The app emails a six-digit code to the account's linked email address. Codes expire after 10 minutes, can only be attempted five times, and are limited to one email per account each minute.
 
 On Windows PowerShell, set the values for the current terminal session, for example:
 
@@ -195,7 +204,7 @@ index.html
 
 To initialize the database without starting the servers, run `npm run db:setup`. This also adds any missing default departments and courses, making the student form's course IDs valid.
 
-The login page supports account registration with a username, email address, and password. Users can log in with either their username or a linked email address (email matching is case-insensitive). Existing accounts do not have an email address automatically assigned: from the login page, select **Link an email address**, enter the account's existing username and password, then enter the email address to link. After it is linked, use that email address and the same password to log in. Startup adds the email column and unique email index to existing account tables without deleting existing accounts. Passwords are stored as salted hashes. Registration and login do not currently restrict direct access to the application's other pages or API endpoints.
+The login page supports account registration with a username, email address, and password. Users can log in with either their username or a linked email address (email matching is case-insensitive). Existing accounts do not have an email address automatically assigned: from the login page, select **Link an email address**, enter the account's existing username and password, then enter the email address to link. After it is linked, use that email address and the same password to log in. Select **Forgot password?** to request a verification code at the linked email address. Enter and verify the code first; the form then asks you to choose a new password. Startup adds missing authentication tables and email indexes without deleting existing accounts. Passwords are stored as salted hashes. Registration and login do not currently restrict direct access to the application's other pages or API endpoints.
 
 ## Security and Data Integrity
 

@@ -201,7 +201,7 @@
     </script>
     <canvas id="canvas"></canvas>
     <div class="login-box">
-        <form>
+        <form autocomplete="on">
             <h2 id="form-title">CCD Portal Login Page</h2>
             <p id="form-help" class="form-help">
                 Sign in with your username or linked email. Older accounts can link an email below.
@@ -221,7 +221,7 @@
 
             <div class="user-box">
                 <input class="password-input" type="password" id="password" name="password" placeholder=" " minlength="10" maxlength="128"
-                    autocomplete="current-password" required>
+                    autocomplete="current-password" required readonly>
                 <label for="password">Password:</label>
                 <button class="password-toggle" type="button" data-password-target="password"
                     aria-label="Show password" title="Show password" aria-pressed="false">
@@ -235,7 +235,7 @@
 
             <div class="user-box" id="confirm-password-box" hidden>
                 <input class="password-input" type="password" id="confirm-password" name="confirm-password" placeholder=" "
-                    minlength="10" maxlength="128" autocomplete="new-password">
+                    minlength="10" maxlength="128" autocomplete="new-password" readonly>
                 <label for="confirm-password">Confirm password:</label>
                 <button class="password-toggle" type="button" data-password-target="confirm-password"
                     aria-label="Show confirm password" title="Show confirm password" aria-pressed="false">
@@ -245,6 +245,12 @@
                         <path class="eye-slash" d="m3 3 18 18"></path>
                     </svg>
                 </button>
+            </div>
+
+            <div class="user-box" id="otp-box" hidden>
+                <input type="text" id="reset-otp" name="reset-otp" placeholder=" " inputmode="numeric"
+                    autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}">
+                <label for="reset-otp">Six-digit verification code:</label>
             </div>
 
             <p id="form-message" role="status" aria-live="polite" style="color: white;"></p>
@@ -257,6 +263,9 @@
                 Already registered?
                 <button class="but1" id="link-email-button" type="button">Link an email address</button>
             </p>
+            <p id="forgot-password-prompt" style="color: white; text-align: center;">
+                <button class="but1" id="forgot-password-button" type="button">Forgot password?</button>
+            </p>
         </form>
     </div>
     <script>
@@ -264,6 +273,8 @@
         const passwordInput = document.querySelector('#password');
         const confirmPassword = document.querySelector('#confirm-password');
         const confirmBox = document.querySelector('#confirm-password-box');
+        const otpInput = document.querySelector('#reset-otp');
+        const otpBox = document.querySelector('#otp-box');
         const usernameInput = document.querySelector('#username');
         const usernameLabel = document.querySelector('#username-label');
         const emailInput = document.querySelector('#email');
@@ -276,8 +287,11 @@
         const modeButton = document.querySelector('#mode-button');
         const linkEmailPrompt = document.querySelector('#link-email-prompt');
         const linkEmailButton = document.querySelector('#link-email-button');
+        const forgotPasswordPrompt = document.querySelector('#forgot-password-prompt');
+        const forgotPasswordButton = document.querySelector('#forgot-password-button');
         const apiBase = 'http://localhost:3000';
         let mode = 'login';
+        let resetToken = '';
 
         document.querySelectorAll('.password-toggle').forEach(button => {
             button.addEventListener('click', () => {
@@ -294,32 +308,71 @@
             });
         });
 
+        [passwordInput, confirmPassword].forEach(input => {
+            input.addEventListener('focus', () => {
+                input.readOnly = false;
+            });
+        });
+
+        window.addEventListener('pageshow', () => {
+            [passwordInput, confirmPassword].forEach(input => {
+                input.value = '';
+                input.readOnly = true;
+            });
+        });
+
         function setMode(nextMode) {
             mode = nextMode;
             const registering = mode === 'register';
             const linkingEmail = mode === 'link-email';
+            const requestingReset = mode === 'forgot-password';
+            const verifyingResetCode = mode === 'verify-reset-code';
+            const settingNewPassword = mode === 'set-new-password';
             title.textContent = registering
                 ? 'Create Your Account'
                 : linkingEmail
                     ? 'Link Email to Account'
-                    : 'CCD Portal Login Page';
+                    : (requestingReset || verifyingResetCode || settingNewPassword)
+                        ? 'Reset Your Password'
+                        : 'CCD Portal Login Page';
             formHelp.textContent = registering
                 ? 'Create an account with a username, email address and password.'
                 : linkingEmail
                     ? 'Enter your existing username and password, then add the email you want to use for sign-in.'
-                    : 'Sign in with your username or linked email. Older accounts can link an email below.';
-            submitLabel.textContent = registering ? 'Register' : linkingEmail ? 'Save Email' : 'Submit';
+                    : requestingReset
+                        ? 'Enter the email address linked to your account to receive a verification code.'
+                        : verifyingResetCode
+                            ? 'Enter the six-digit code sent to your email to verify your account.'
+                            : settingNewPassword
+                                ? 'Your email is verified. Choose a new password for your account.'
+                                : 'Sign in with your username or linked email. Older accounts can link an email below.';
+            submitLabel.textContent = registering
+                ? 'Register'
+                : linkingEmail
+                    ? 'Save Email'
+                    : requestingReset
+                        ? 'Send Code'
+                        : verifyingResetCode
+                            ? 'Verify Code'
+                            : settingNewPassword
+                                ? 'Reset Password'
+                                : 'Submit';
             modePrompt.textContent = registering
                 ? 'Already have an account?'
-                : linkingEmail
+                : linkingEmail || requestingReset || verifyingResetCode || settingNewPassword
                     ? 'Back to sign in?'
                     : 'New here?';
             modeButton.textContent = registering
                 ? 'Log in'
-                : linkingEmail
+                : linkingEmail || requestingReset || verifyingResetCode || settingNewPassword
                     ? 'Back to login'
                     : 'Create an account';
-            usernameLabel.textContent = registering || linkingEmail ? 'Username:' : 'Username or email:';
+            usernameLabel.textContent = requestingReset || verifyingResetCode || settingNewPassword
+                ? 'Email address:'
+                : registering || linkingEmail
+                    ? 'Username:'
+                    : 'Username or email:';
+            usernameInput.type = requestingReset || verifyingResetCode || settingNewPassword ? 'email' : 'text';
             usernameInput.maxLength = registering || linkingEmail ? 32 : 254;
             usernameInput.minLength = registering || linkingEmail ? 3 : 0;
             if (registering || linkingEmail) {
@@ -327,18 +380,30 @@
             } else {
                 usernameInput.removeAttribute('pattern');
             }
+            usernameInput.autocomplete = requestingReset || verifyingResetCode || settingNewPassword
+                ? 'email'
+                : 'username';
             emailBox.hidden = !registering && !linkingEmail;
             emailInput.required = registering || linkingEmail;
-            confirmBox.hidden = !registering;
-            confirmPassword.required = registering;
-            passwordInput.autocomplete = registering ? 'new-password' : 'current-password';
+            passwordInput.required = !requestingReset && !verifyingResetCode;
+            passwordInput.parentElement.hidden = requestingReset || verifyingResetCode;
+            passwordInput.readOnly = true;
+            confirmPassword.readOnly = true;
+            passwordInput.autocomplete = registering || settingNewPassword ? 'new-password' : 'current-password';
+            confirmBox.hidden = !registering && !settingNewPassword;
+            confirmPassword.required = registering || settingNewPassword;
+            otpBox.hidden = !verifyingResetCode;
+            otpInput.required = verifyingResetCode;
+            otpBox.querySelector('input').value = '';
             linkEmailPrompt.hidden = mode !== 'login';
+            forgotPasswordPrompt.hidden = mode !== 'login';
             message.textContent = '';
             message.style.color = 'white';
         }
 
         modeButton.addEventListener('click', () => {
             form.reset();
+            resetToken = '';
             setMode(mode === 'login' ? 'register' : 'login');
         });
 
@@ -346,12 +411,19 @@
             setMode('link-email');
         });
 
+        forgotPasswordButton.addEventListener('click', () => {
+            form.reset();
+            resetToken = '';
+            setMode('forgot-password');
+        });
+
         form.addEventListener('submit', async event => {
             event.preventDefault();
             message.textContent = '';
             message.style.color = 'white';
 
-            if (mode === 'register' && passwordInput.value !== confirmPassword.value) {
+            if ((mode === 'register' || mode === 'set-new-password') &&
+                passwordInput.value !== confirmPassword.value) {
                 message.textContent = 'Passwords do not match.';
                 message.style.color = '#ff8080';
                 return;
@@ -361,16 +433,28 @@
                 ? 'register'
                 : mode === 'link-email'
                     ? 'link-email'
-                    : 'login';
+                    : mode === 'forgot-password'
+                        ? 'password-reset/request'
+                        : mode === 'verify-reset-code'
+                            ? 'password-reset/verify'
+                            : mode === 'set-new-password'
+                                ? 'password-reset/confirm'
+                                : 'login';
             try {
                 const response = await fetch(`${apiBase}/auth/${endpoint}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         username: usernameInput.value,
-                        email: emailInput.value,
+                        email: mode === 'forgot-password' ||
+                            mode === 'verify-reset-code' ||
+                            mode === 'set-new-password'
+                            ? usernameInput.value
+                            : emailInput.value,
                         identifier: usernameInput.value,
-                        password: passwordInput.value
+                        password: passwordInput.value,
+                        otp: otpInput.value,
+                        resetToken
                     })
                 });
                 if (!response.headers.get('content-type')?.includes('application/json')) {
@@ -396,6 +480,21 @@
                     form.reset();
                     setMode('login');
                     usernameInput.value = linkedEmail;
+                    message.textContent = result.message;
+                    message.style.color = '#03e9f4';
+                } else if (mode === 'forgot-password') {
+                    setMode('verify-reset-code');
+                    message.textContent = result.message;
+                    message.style.color = '#03e9f4';
+                } else if (mode === 'verify-reset-code') {
+                    resetToken = result.resetToken;
+                    setMode('set-new-password');
+                    message.textContent = result.message;
+                    message.style.color = '#03e9f4';
+                } else if (mode === 'set-new-password') {
+                    form.reset();
+                    resetToken = '';
+                    setMode('login');
                     message.textContent = result.message;
                     message.style.color = '#03e9f4';
                 } else {

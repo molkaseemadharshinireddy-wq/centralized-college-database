@@ -1,5 +1,6 @@
 const express = require('express');
 const mysql = require('mysql2');
+const nodemailer = require('nodemailer');
 const path = require('path');
 const http = require('http');
 const crypto = require('crypto');
@@ -155,6 +156,44 @@ const dbConfig = {
 };
 
 const db = mysql.createConnection(dbConfig);
+const smtpHost = process.env.SMTP_HOST || 'smtp.gmail.com';
+const smtpPort = Number(process.env.SMTP_PORT || 587);
+const smtpUser = process.env.SMTP_USER || 'ms4496101@gmail.com';
+const smtpFrom = process.env.SMTP_FROM || `CCD Portal <${smtpUser}>`;
+const resetOtpSecret = process.env.RESET_OTP_SECRET || crypto.randomBytes(32).toString('hex');
+const resetMailerReady = Boolean(
+  smtpHost &&
+  Number.isInteger(smtpPort) &&
+  smtpPort > 0 &&
+  smtpPort <= 65535 &&
+  process.env.SMTP_PASS &&
+  smtpUser &&
+  smtpFrom &&
+  resetOtpSecret.length >= 32
+);
+const resetMailer = resetMailerReady
+  ? nodemailer.createTransport({
+    host: smtpHost,
+    port: smtpPort,
+    secure: process.env.SMTP_SECURE === 'true',
+    auth: {
+      user: smtpUser,
+      pass: process.env.SMTP_PASS
+    }
+  })
+  : null;
+
+function queryDatabase(sql, values) {
+  return new Promise((resolve, reject) => {
+    db.query(sql, values, (error, rows) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+      resolve(rows);
+    });
+  });
+}
 
 async function verifyPassword(password, passwordHash) {
   const [saltHex, hashHex] = passwordHash.split(':');
@@ -378,6 +417,211 @@ app.post('/auth/login', (req, res) => {
       }
     }
   );
+});
+
+app.post('/auth/password-reset/request', async (req, res) => {
+  const email = typeof req.body.email === 'string'
+    ? req.body.email.trim().toLowerCase()
+    : '';
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    res.status(400).json({ message: 'Enter a valid email address.' });
+    return;
+  }
+  if (!resetMailerReady) {
+    console.error('Password reset email is not configured. Set SMTP_PASS to a Gmail app password and ensure RESET_OTP_SECRET is at least 32 characters.');
+    res.status(503).json({
+      message: 'Email is not set up yet. Add SMTP_PASS=<Gmail App Password> to the project root .env file, then restart the app with npm start.'
+    });
+    return;
+  }
+
+  try {
+    const users = await queryDatabase(
+      'SELECT user_id, email FROM app_users WHERE LOWER(email) = ?',
+      [email]
+    );
+    if (users.length === 0) {
+      res.json({ message: 'If an account with that email exists, a verification code has been sent.' });
+      return;
+    }
+
+    const user = users[0];
+    const otp = crypto.randomInt(0, 1000000).toString().padStart(6, '0');
+    const otpHash = crypto.createHmac('sha256', resetOtpSecret)
+      .update(`${user.user_id}:${otp}`)
+      .digest('hex');
+    const claim = await queryDatabase(
+      `INSERT INTO password_reset_otps (user_id, otp_hash, expires_at, attempts, sent_at)
+       VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 10 MINUTE), 0, NOW())
+       ON DUPLICATE KEY UPDATE
+         otp_hash = IF(sent_at <= DATE_SUB(NOW(), INTERVAL 60 SECOND), VALUES(otp_hash), otp_hash),
+         reset_token_hash = IF(sent_at <= DATE_SUB(NOW(), INTERVAL 60 SECOND), NULL, reset_token_hash),
+         expires_at = IF(sent_at <= DATE_SUB(NOW(), INTERVAL 60 SECOND), VALUES(expires_at), expires_at),
+         attempts = IF(sent_at <= DATE_SUB(NOW(), INTERVAL 60 SECOND), 0, attempts),
+         sent_at = IF(sent_at <= DATE_SUB(NOW(), INTERVAL 60 SECOND), VALUES(sent_at), sent_at)`,
+      [user.user_id, otpHash]
+    );
+    if (claim.affectedRows === 0) {
+      res.json({ message: 'If an account with that email exists, a verification code has been sent.' });
+      return;
+    }
+
+    try {
+      await resetMailer.sendMail({
+        from: smtpFrom,
+        to: user.email,
+        subject: 'Your CCD Portal password reset code',
+        text: `Your CCD Portal verification code is ${otp}. It expires in 10 minutes. If you did not request a password reset, you can ignore this email.`
+      });
+    } catch (error) {
+      await queryDatabase(
+        'DELETE FROM password_reset_otps WHERE user_id = ? AND otp_hash = ?',
+        [user.user_id, otpHash]
+      );
+      throw error;
+    }
+
+    res.json({ message: 'If an account with that email exists, a verification code has been sent.' });
+  } catch (error) {
+    console.error('Could not send password reset code:', error.message);
+    res.status(500).json({ message: 'Could not send a password reset code. Please try again later.' });
+  }
+});
+
+app.post('/auth/password-reset/verify', async (req, res) => {
+  const email = typeof req.body.email === 'string'
+    ? req.body.email.trim().toLowerCase()
+    : '';
+  const otp = typeof req.body.otp === 'string' ? req.body.otp.trim() : '';
+
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    res.status(400).json({ message: 'Enter a valid email address.' });
+    return;
+  }
+  if (!/^\d{6}$/.test(otp)) {
+    res.status(400).json({ message: 'Enter the six-digit verification code.' });
+    return;
+  }
+  if (!resetMailerReady) {
+    res.status(503).json({ message: 'Password reset email is not configured on this server.' });
+    return;
+  }
+
+  try {
+    const users = await queryDatabase(
+      'SELECT user_id FROM app_users WHERE LOWER(email) = ?',
+      [email]
+    );
+    if (users.length !== 1) {
+      res.status(400).json({ message: 'The verification code is invalid or expired.' });
+      return;
+    }
+
+    const userId = users[0].user_id;
+    const records = await queryDatabase(
+      'SELECT otp_hash FROM password_reset_otps WHERE user_id = ? AND expires_at > NOW() AND attempts < 5 AND reset_token_hash IS NULL',
+      [userId]
+    );
+    if (records.length !== 1 || !/^[a-f0-9]{64}$/i.test(records[0].otp_hash)) {
+      res.status(400).json({ message: 'The verification code is invalid or expired.' });
+      return;
+    }
+
+    const expectedHash = Buffer.from(records[0].otp_hash, 'hex');
+    const submittedHash = crypto.createHmac('sha256', resetOtpSecret)
+      .update(`${userId}:${otp}`)
+      .digest();
+    if (!crypto.timingSafeEqual(expectedHash, submittedHash)) {
+      await queryDatabase(
+        'UPDATE password_reset_otps SET attempts = attempts + 1 WHERE user_id = ? AND expires_at > NOW() AND attempts < 5 AND reset_token_hash IS NULL',
+        [userId]
+      );
+      res.status(400).json({ message: 'The verification code is invalid or expired.' });
+      return;
+    }
+
+    const resetToken = crypto.randomBytes(32).toString('hex');
+    const resetTokenHash = crypto.createHmac('sha256', resetOtpSecret)
+      .update(`${userId}:${resetToken}`)
+      .digest('hex');
+    const verified = await queryDatabase(
+      'UPDATE password_reset_otps SET reset_token_hash = ? WHERE user_id = ? AND otp_hash = ? AND expires_at > NOW() AND attempts < 5 AND reset_token_hash IS NULL',
+      [resetTokenHash, userId, records[0].otp_hash]
+    );
+    if (verified.affectedRows !== 1) {
+      res.status(400).json({ message: 'The verification code is invalid or expired.' });
+      return;
+    }
+
+    res.json({
+      message: 'Verification successful. Choose a new password.',
+      resetToken
+    });
+  } catch (error) {
+    console.error('Could not verify password reset code:', error.message);
+    res.status(500).json({ message: 'Could not verify the code. Please try again.' });
+  }
+});
+
+app.post('/auth/password-reset/confirm', async (req, res) => {
+  const email = typeof req.body.email === 'string'
+    ? req.body.email.trim().toLowerCase()
+    : '';
+  const resetToken = typeof req.body.resetToken === 'string' ? req.body.resetToken.trim() : '';
+  const password = typeof req.body.password === 'string' ? req.body.password : '';
+
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    res.status(400).json({ message: 'Enter a valid email address.' });
+    return;
+  }
+  if (!/^[a-f0-9]{64}$/i.test(resetToken)) {
+    res.status(400).json({ message: 'Verify your email code before choosing a new password.' });
+    return;
+  }
+  if (password.length < 10 || password.length > 128) {
+    res.status(400).json({ message: 'Password must be between 10 and 128 characters.' });
+    return;
+  }
+  if (!resetMailerReady) {
+    res.status(503).json({ message: 'Password reset email is not configured on this server.' });
+    return;
+  }
+
+  try {
+    const users = await queryDatabase(
+      'SELECT user_id FROM app_users WHERE LOWER(email) = ?',
+      [email]
+    );
+    if (users.length !== 1) {
+      res.status(400).json({ message: 'Email verification is invalid or expired.' });
+      return;
+    }
+
+    const userId = users[0].user_id;
+    const salt = crypto.randomBytes(16);
+    const derivedKey = await scrypt(password, salt, 64);
+    const passwordHash = `${salt.toString('hex')}:${derivedKey.toString('hex')}`;
+    const resetTokenHash = crypto.createHmac('sha256', resetOtpSecret)
+      .update(`${userId}:${resetToken}`)
+      .digest('hex');
+    const consumed = await queryDatabase(
+      'DELETE FROM password_reset_otps WHERE user_id = ? AND reset_token_hash = ? AND expires_at > NOW() AND attempts < 5',
+      [userId, resetTokenHash]
+    );
+    if (consumed.affectedRows !== 1) {
+      res.status(400).json({ message: 'Email verification is invalid or expired.' });
+      return;
+    }
+
+    await queryDatabase(
+      'UPDATE app_users SET password_hash = ? WHERE user_id = ?',
+      [passwordHash, userId]
+    );
+    res.json({ message: 'Password reset successfully. You can now sign in.' });
+  } catch (error) {
+    console.error('Could not reset account password:', error.message);
+    res.status(500).json({ message: 'Could not reset the password. Please try again.' });
+  }
 });
 
 app.use('/auth', (req, res) => {

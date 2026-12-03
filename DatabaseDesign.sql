@@ -19,6 +19,16 @@ CREATE TABLE IF NOT EXISTS app_users (
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS password_reset_otps (
+  user_id INT PRIMARY KEY,
+  otp_hash CHAR(64) NOT NULL,
+  reset_token_hash CHAR(64) NULL,
+  expires_at DATETIME NOT NULL,
+  attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  sent_at DATETIME NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES app_users(user_id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS instructor (
   instructor_id INT PRIMARY KEY,
   instructor_name VARCHAR(255),

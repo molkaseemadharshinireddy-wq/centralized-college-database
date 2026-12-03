@@ -149,6 +149,15 @@ async function setupDatabase() {
       await query(connection, 'CREATE UNIQUE INDEX uq_app_users_email ON app_users (email)');
     }
 
+    const [resetTokenColumn] = await query(
+      connection,
+      'SELECT COUNT(*) AS column_count FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+      [databaseName, 'password_reset_otps', 'reset_token_hash']
+    );
+    if (resetTokenColumn.column_count === 0) {
+      await query(connection, 'ALTER TABLE password_reset_otps ADD COLUMN reset_token_hash CHAR(64) NULL');
+    }
+
     console.log(`Database "${databaseName}" and required tables are ready.`);
   } finally {
     if (connected) {
