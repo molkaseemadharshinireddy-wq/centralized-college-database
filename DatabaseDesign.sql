@@ -80,3 +80,10 @@ CREATE TABLE IF NOT EXISTS student (
   address VARCHAR(255),
   FOREIGN KEY (course_id) REFERENCES courses(course_id)
 );
+
+CREATE TABLE IF NOT EXISTS student_instructors (
+  student_id INT PRIMARY KEY,
+  instructor_id INT NOT NULL,
+  assigned_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (instructor_id) REFERENCES instructor(instructor_id)
+);

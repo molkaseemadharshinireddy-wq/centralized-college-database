@@ -1179,7 +1179,8 @@ body:has(.instructor-directory) .login-box:has(#department_id):not(:has(#search_
   border-radius: 11px;
 }
 
-#instructor-directory-table {
+#instructor-directory-table,
+#student-assignment-table {
   width: 100%;
   min-width: 500px;
   border-collapse: collapse;
@@ -1192,23 +1193,32 @@ body:has(.instructor-directory) .login-box:has(#department_id):not(:has(#search_
   display: none;
 }
 
+#student-assignment-table[hidden] {
+  display: none;
+}
+
 #instructor-directory-table th,
-#instructor-directory-table td {
+#instructor-directory-table td,
+#student-assignment-table th,
+#student-assignment-table td {
   padding: 12px 14px;
   text-align: left;
   border-bottom: 1px solid rgba(203, 213, 225, 0.1);
 }
 
-#instructor-directory-table thead {
+#instructor-directory-table thead,
+#student-assignment-table thead {
   color: #03e9f4;
   background: rgba(0, 0, 31, 0.82);
 }
 
-#instructor-directory-table tbody tr:nth-child(even) {
+#instructor-directory-table tbody tr:nth-child(even),
+#student-assignment-table tbody tr:nth-child(even) {
   background: rgba(255, 255, 255, 0.035);
 }
 
-#instructor-directory-table tbody tr:hover {
+#instructor-directory-table tbody tr:hover,
+#student-assignment-table tbody tr:hover {
   background: rgba(3, 233, 244, 0.08);
 }
 

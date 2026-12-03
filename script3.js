@@ -26,6 +26,7 @@ connection.connect((err) => {
 
 // Set up express middleware
 app.use(express.urlencoded({ extended: true }));
+app.use(express.json());
 
 app.get('/', (req, res) => {
     res.sendFile(path.join(__dirname, 'instructor.html'));
@@ -65,6 +66,95 @@ app.get('/instructors', (req, res) => {
     }
     res.json(instructors);
   });
+});
+
+app.get('/student-assignments', async (req, res) => {
+  const sql = `
+    SELECT students.student_id, students.student_name,
+      assignments.instructor_id, instructors.instructor_name
+    FROM (
+      SELECT student_id, MIN(student_name) AS student_name
+      FROM student
+      GROUP BY student_id
+    ) AS students
+    LEFT JOIN student_instructors AS assignments
+      ON assignments.student_id = students.student_id
+    LEFT JOIN instructor AS instructors
+      ON instructors.instructor_id = assignments.instructor_id
+    ORDER BY students.student_name, students.student_id
+  `;
+  try {
+    const [students] = await connection.promise().query(sql);
+    res.json(students);
+  } catch (error) {
+    console.error('Could not load student instructor assignments:', error.message);
+    res.status(500).json({ message: 'Could not load student assignments.' });
+  }
+});
+
+app.post('/student-assignments', async (req, res) => {
+  const studentId = Number(req.body.student_id);
+  const instructorId = Number(req.body.instructor_id);
+  if (!Number.isSafeInteger(studentId) || studentId <= 0 ||
+      !Number.isSafeInteger(instructorId) || instructorId <= 0) {
+    res.status(400).json({ message: 'Choose a valid student and instructor.' });
+    return;
+  }
+
+  try {
+    const database = connection.promise();
+    const [students] = await database.query(
+      'SELECT student_id FROM student WHERE student_id = ? LIMIT 1',
+      [studentId]
+    );
+    if (students.length === 0) {
+      res.status(404).json({ message: `Student ID ${studentId} does not exist.` });
+      return;
+    }
+
+    const [instructors] = await database.query(
+      'SELECT instructor_id FROM instructor WHERE instructor_id = ?',
+      [instructorId]
+    );
+    if (instructors.length === 0) {
+      res.status(404).json({ message: `Instructor ID ${instructorId} does not exist.` });
+      return;
+    }
+
+    await database.query(
+      `INSERT INTO student_instructors (student_id, instructor_id)
+       VALUES (?, ?)
+       ON DUPLICATE KEY UPDATE instructor_id = VALUES(instructor_id)`,
+      [studentId, instructorId]
+    );
+    res.json({ message: `Instructor assigned to student ${studentId}.` });
+  } catch (error) {
+    console.error('Could not assign instructor to student:', error.message);
+    res.status(500).json({ message: 'Could not save the instructor assignment.' });
+  }
+});
+
+app.delete('/student-assignments/:studentId', async (req, res) => {
+  const studentId = Number(req.params.studentId);
+  if (!Number.isSafeInteger(studentId) || studentId <= 0) {
+    res.status(400).json({ message: 'Enter a valid student ID.' });
+    return;
+  }
+
+  try {
+    const [result] = await connection.promise().query(
+      'DELETE FROM student_instructors WHERE student_id = ?',
+      [studentId]
+    );
+    if (result.affectedRows === 0) {
+      res.status(404).json({ message: `Student ${studentId} has no instructor assignment.` });
+      return;
+    }
+    res.json({ message: `Instructor assignment removed from student ${studentId}.` });
+  } catch (error) {
+    console.error('Could not remove student instructor assignment:', error.message);
+    res.status(500).json({ message: 'Could not remove the instructor assignment.' });
+  }
 });
 
 // Route for handling form submissions
@@ -127,6 +217,10 @@ app.post('/', (req, res) => {
         const sql = 'DELETE FROM instructor WHERE instructor_id = ?';
         connection.query(sql, [instructorId], (err) => {
           if (err) {
+            if (err.code === 'ER_ROW_IS_REFERENCED_2' || err.code === 'ER_ROW_IS_REFERENCED') {
+              res.status(409).send('This instructor is assigned to students or courses. Remove or change those assignments first.');
+              return;
+            }
             console.error('Could not delete instructor:', err.message);
             res.status(500).send('Could not delete instructor.');
             return;

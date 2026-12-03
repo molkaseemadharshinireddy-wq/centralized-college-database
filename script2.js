@@ -90,7 +90,8 @@ app.get('/search', (req, res) => {
         'd.department_id, d.department_name ' +
         'FROM student s ' +
         'JOIN courses c ON s.course_id = c.course_id ' +
-        'LEFT JOIN instructor i ON c.instructor_id = i.instructor_id ' +
+        'LEFT JOIN student_instructors assignments ON assignments.student_id = s.student_id ' +
+        'LEFT JOIN instructor i ON i.instructor_id = COALESCE(assignments.instructor_id, c.instructor_id) ' +
         'JOIN department d ON c.department_id = d.department_id ' +
         (conditions.length ? `WHERE ${conditions.join(' AND ')}` : '') +
         ' ORDER BY s.student_name, c.course_name';

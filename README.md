@@ -206,6 +206,8 @@ To initialize the database without starting the servers, run `npm run db:setup`.
 
 The login page supports account registration with a username, email address, and password. Users can log in with either their username or a linked email address (email matching is case-insensitive). Existing accounts do not have an email address automatically assigned: from the login page, select **Link an email address**, enter the account's existing username and password, then enter the email address to link. After it is linked, use that email address and the same password to log in. Select **Forgot password?** to request a verification code at the linked email address. Enter and verify the code first; the form then asks you to choose a new password. Startup adds missing authentication tables and email indexes without deleting existing accounts. Passwords are stored as salted hashes. Registration and login do not currently restrict direct access to the application's other pages or API endpoints.
 
+To assign an instructor to an individual student, open **Instructors** and use **Assign instructors to students**. Choose a student and instructor, then click **Assign / Update Instructor**. This assignment is per student and does not change other students in the same course. A per-student assignment takes precedence over the course's instructor; students without one continue to show the course instructor, if set. Use **Remove assignment** to clear the individual assignment. Refresh the student list after adding new students.
+
 ## Security and Data Integrity
 
 - Restrict student-record management to authorized administrators.

@@ -280,6 +280,50 @@ bottom: 100%;
   </div>
 </section>
 
+<section id="student-assignment" class="instructor-directory" aria-labelledby="student-assignment-title">
+  <div class="instructor-directory-heading">
+    <div>
+      <p class="eyebrow">STUDENT ASSIGNMENTS</p>
+      <h2 id="student-assignment-title">Assign instructors to students</h2>
+      <p class="directory-description">Each student can have a different instructor, even when students share a course.</p>
+    </div>
+    <button id="refresh-student-assignments" class="directory-refresh" type="button">Refresh students</button>
+  </div>
+  <form id="student-assignment-form">
+    <div class="directory-controls">
+      <label for="assignment-student">Student
+        <select id="assignment-student" required disabled>
+          <option value="">Loading students...</option>
+        </select>
+      </label>
+      <label for="assignment-instructor">Instructor
+        <select id="assignment-instructor" required disabled>
+          <option value="">Loading instructors...</option>
+        </select>
+      </label>
+    </div>
+    <button id="save-student-assignment" class="directory-refresh" type="submit" disabled>
+      Assign / Update Instructor
+    </button>
+  </form>
+  <p id="student-assignment-message" class="directory-status" role="status" aria-live="polite">
+    Add students and instructors first, then assign them here.
+  </p>
+  <div class="directory-table-wrap">
+    <table id="student-assignment-table" hidden>
+      <thead>
+        <tr>
+          <th scope="col">Student ID</th>
+          <th scope="col">Student name</th>
+          <th scope="col">Assigned instructor</th>
+          <th scope="col">Action</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</section>
+
   <script>
     const form = document.querySelector('form');
     const departmentSelect = document.querySelector('#department_id');
@@ -292,8 +336,120 @@ bottom: 100%;
     const directoryTable = document.querySelector('#instructor-directory-table');
     const directoryBody = directoryTable.querySelector('tbody');
     const refreshInstructorsButton = document.querySelector('#refresh-instructors');
+    const assignmentForm = document.querySelector('#student-assignment-form');
+    const assignmentStudent = document.querySelector('#assignment-student');
+    const assignmentInstructor = document.querySelector('#assignment-instructor');
+    const assignmentSubmit = document.querySelector('#save-student-assignment');
+    const assignmentMessage = document.querySelector('#student-assignment-message');
+    const refreshStudentAssignmentsButton = document.querySelector('#refresh-student-assignments');
+    const assignmentTable = document.querySelector('#student-assignment-table');
+    const assignmentTableBody = assignmentTable.querySelector('tbody');
     const apiBase = window.location.protocol === 'file:' ? 'http://localhost:5000' : '';
     let instructors = [];
+    let studentAssignments = [];
+
+    function populateAssignmentInstructors() {
+      const selectedInstructor = assignmentInstructor.value;
+      assignmentInstructor.replaceChildren(new Option('--Select Instructor--', ''));
+      for (const instructor of instructors) {
+        const instructorName = instructor.instructor_name || 'Unnamed instructor';
+        const departmentName = instructor.department_name
+          ? ` — ${instructor.department_name}`
+          : '';
+        assignmentInstructor.add(new Option(
+          `${instructorName} (ID: ${instructor.instructor_id})${departmentName}`,
+          instructor.instructor_id
+        ));
+      }
+      assignmentInstructor.disabled = instructors.length === 0;
+      if (instructors.some(instructor => String(instructor.instructor_id) === selectedInstructor)) {
+        assignmentInstructor.value = selectedInstructor;
+      }
+      assignmentSubmit.disabled = instructors.length === 0 || studentAssignments.length === 0;
+    }
+
+    function renderStudentAssignments() {
+      const selectedStudent = assignmentStudent.value;
+      assignmentStudent.replaceChildren(new Option('--Select Student--', ''));
+      assignmentTableBody.replaceChildren();
+
+      for (const student of studentAssignments) {
+        const studentName = student.student_name || 'Unnamed student';
+        assignmentStudent.add(new Option(
+          `${studentName} (ID: ${student.student_id})`,
+          student.student_id
+        ));
+
+        const row = document.createElement('tr');
+        for (const value of [
+          student.student_id,
+          studentName,
+          student.instructor_name
+            ? `${student.instructor_name} (ID: ${student.instructor_id})`
+            : 'Not assigned'
+        ]) {
+          const cell = document.createElement('td');
+          cell.textContent = value;
+          row.append(cell);
+        }
+
+        const actionCell = document.createElement('td');
+        if (student.instructor_id !== null) {
+          const removeButton = document.createElement('button');
+          removeButton.type = 'button';
+          removeButton.className = 'directory-refresh remove-student-assignment';
+          removeButton.dataset.studentId = student.student_id;
+          removeButton.textContent = 'Remove assignment';
+          actionCell.append(removeButton);
+        } else {
+          actionCell.textContent = '—';
+        }
+        row.append(actionCell);
+        assignmentTableBody.append(row);
+      }
+
+      assignmentStudent.disabled = studentAssignments.length === 0;
+      assignmentTable.hidden = studentAssignments.length === 0;
+      if (studentAssignments.some(student => String(student.student_id) === selectedStudent)) {
+        assignmentStudent.value = selectedStudent;
+      }
+      assignmentSubmit.disabled = instructors.length === 0 || studentAssignments.length === 0;
+      assignmentMessage.textContent = studentAssignments.length
+        ? `${studentAssignments.length} students loaded. Select a student and instructor to assign or change an instructor.`
+        : 'No students found. Add students first, then refresh this list.';
+      assignmentMessage.dataset.state = studentAssignments.length ? 'success' : 'empty';
+    }
+
+    async function loadStudentAssignments() {
+      refreshStudentAssignmentsButton.disabled = true;
+      assignmentMessage.textContent = 'Loading students and assignments…';
+      assignmentMessage.dataset.state = '';
+      try {
+        const response = await fetch(`${apiBase}/student-assignments`);
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || 'Could not load student assignments.');
+        if (!Array.isArray(result) || result.some(student =>
+          !Number.isSafeInteger(student.student_id) ||
+          (student.student_name !== null && typeof student.student_name !== 'string') ||
+          (student.instructor_id !== null && !Number.isSafeInteger(student.instructor_id)) ||
+          (student.instructor_name !== null && typeof student.instructor_name !== 'string'))) {
+          throw new Error('The student assignment list response was invalid.');
+        }
+        studentAssignments = result;
+        renderStudentAssignments();
+      } catch (error) {
+        console.error('Could not load student assignments:', error);
+        studentAssignments = [];
+        assignmentStudent.replaceChildren(new Option('Could not load students', ''));
+        assignmentStudent.disabled = true;
+        assignmentTable.hidden = true;
+        assignmentSubmit.disabled = true;
+        assignmentMessage.textContent = 'Student assignments are unavailable. Try refreshing the list.';
+        assignmentMessage.dataset.state = 'error';
+      } finally {
+        refreshStudentAssignmentsButton.disabled = false;
+      }
+    }
 
     function renderInstructorDirectory() {
       const query = directorySearch.value.trim().toLocaleLowerCase();
@@ -345,6 +501,7 @@ bottom: 100%;
           throw new Error('The instructor list response was invalid.');
         }
         instructors = result;
+        populateAssignmentInstructors();
 
         const selectedDepartment = directoryDepartment.value;
         const departments = new Map();
@@ -373,7 +530,64 @@ bottom: 100%;
     directorySearch.addEventListener('input', renderInstructorDirectory);
     directoryDepartment.addEventListener('change', renderInstructorDirectory);
     refreshInstructorsButton.addEventListener('click', loadInstructorDirectory);
+    refreshStudentAssignmentsButton.addEventListener('click', loadStudentAssignments);
     loadInstructorDirectory();
+    loadStudentAssignments();
+
+    assignmentForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      assignmentMessage.textContent = '';
+      assignmentSubmit.disabled = true;
+      try {
+        const response = await fetch(`${apiBase}/student-assignments`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            student_id: assignmentStudent.value,
+            instructor_id: assignmentInstructor.value
+          })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || 'Could not save the assignment.');
+        assignmentMessage.textContent = result.message;
+        assignmentMessage.dataset.state = 'success';
+        await loadStudentAssignments();
+        assignmentMessage.textContent = result.message;
+        assignmentMessage.dataset.state = 'success';
+      } catch (error) {
+        console.error('Could not save student instructor assignment:', error);
+        assignmentMessage.textContent = error.message || 'Could not save the assignment.';
+        assignmentMessage.dataset.state = 'error';
+      } finally {
+        assignmentSubmit.disabled = instructors.length === 0 || studentAssignments.length === 0;
+      }
+    });
+
+    assignmentTableBody.addEventListener('click', async event => {
+      const button = event.target.closest('.remove-student-assignment');
+      if (!button) return;
+
+      const studentId = button.dataset.studentId;
+      button.disabled = true;
+      assignmentMessage.textContent = '';
+      try {
+        const response = await fetch(`${apiBase}/student-assignments/${encodeURIComponent(studentId)}`, {
+          method: 'DELETE'
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || 'Could not remove the assignment.');
+        assignmentMessage.textContent = result.message;
+        assignmentMessage.dataset.state = 'success';
+        await loadStudentAssignments();
+        assignmentMessage.textContent = result.message;
+        assignmentMessage.dataset.state = 'success';
+      } catch (error) {
+        console.error('Could not remove student instructor assignment:', error);
+        assignmentMessage.textContent = error.message || 'Could not remove the assignment.';
+        assignmentMessage.dataset.state = 'error';
+        button.disabled = false;
+      }
+    });
 
     fetch(`${apiBase}/departments`)
       .then(async response => {
